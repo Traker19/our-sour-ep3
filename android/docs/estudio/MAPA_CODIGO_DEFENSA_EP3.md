@@ -72,10 +72,10 @@ productosViewModel.agregarProducto(
 
 **A. Creación de la integración principal — `MainActivity.kt`**
 
-Busca `ViewModelProvider` y `Ep3ViewModel(repository, sessionStore)`:
+Busca `ViewModelProvider` y `AppViewModel(repository, sessionStore)`:
 
 ```kotlin
-Ep3ViewModel(repository, sessionStore)
+AppViewModel(repository, sessionStore)
 ```
 
 Aquí se le proporcionan el repositorio y el almacén de sesión. El repositorio ya conoce el cliente API y la caché Room.
@@ -115,7 +115,7 @@ AdminProductsScreen: botón Agregar producto
     ↓
 ProductosViewModel.agregarProducto(...)
     ↓
-Ep3Api.createProduct(ProductDto(...))
+ApiService.createProduct(ProductDto(...))
     ↓ HTTP POST /api/productos
 ProductoController.registrar(...)
     ↓
@@ -132,8 +132,8 @@ MySQL: tabla productos
 |---|---|---|
 | Botón | Android `view/AdminProductsScreen.kt`, `onClick` / `agregarProducto` | Lee campos, valida su formato y dispara la acción; no ejecuta SQL. |
 | Acción | Android `viewmodel/ProductosViewModel.kt`, `agregarProducto` | Revisa datos básicos, lanza la acción asíncrona y llama al API; después vuelve a leer el catálogo. |
-| Petición | Android `data/remote/Ep3Api.kt`, `createProduct` | `@POST("api/productos")` define ruta y método; `@Body` envía el DTO como JSON. |
-| Conexión HTTP | Android `data/remote/Ep3Api.kt`, `ApiClient.create` | Construye Retrofit/OkHttp, configura URL e interceptor Bearer. No es la conexión JDBC de MySQL. |
+| Petición | Android `data/remote/ApiService.kt`, `createProduct` | `@POST("api/productos")` define ruta y método; `@Body` envía el DTO como JSON. |
+| Conexión HTTP | Android `data/remote/ApiService.kt`, `ApiClient.create` | Construye Retrofit/OkHttp, configura URL e interceptor Bearer. No es la conexión JDBC de MySQL. |
 | Recepción | Java `controller/ProductoController.java`, `registrar` | Recibe JSON con `@RequestBody`, exige ADMIN y delega al servicio; devuelve 201. |
 | Reglas y escritura | Java `service/ProductoService.java`, `registrarProducto` | Valida nombre/precio/stock, evita duplicados, deja que servidor genere ID/versión y llama a `save`. |
 | Persistencia | Java `repository/ProductoRepository.java` | Extiende `JpaRepository<Producto, Long>`; `save` es heredado, no tienes que encontrar un método escrito manualmente con ese nombre aquí. |
@@ -152,7 +152,7 @@ ep3.action {
 }
 ```
 
-**Android, `Ep3Api`:**
+**Android, `ApiService`:**
 
 ```kotlin
 @POST("api/productos")
@@ -180,7 +180,7 @@ return productoRepository.save(producto);
 
 ### Dos matices que sí importan para defender el código
 
-1. La implementación actual de `ProductosViewModel` usa `ep3.repository.api` para las escrituras. No afirmes que existe un método `Ep3Repository.agregarProducto()` que no está en el código. El patrón Repository es una frontera útil, pero la separación actual no es absoluta en todas las operaciones.
+1. La implementación actual de `ProductosViewModel` usa `ep3.repository.api` para las escrituras. No afirmes que existe un método `AppRepository.agregarProducto()` que no está en el código. El patrón Repository es una frontera útil, pero la separación actual no es absoluta en todas las operaciones.
 2. Un `ProductDto` puede llevar ID null al crear: el servidor genera la identidad. Para editar, se conserva la versión consultada; una versión obsoleta recibe 409 en vez de sobrescribir stock de una compra reciente.
 
 ## 6. «¿Y dónde usas la base local Room?»
@@ -192,8 +192,8 @@ No confundas la antigua función `ProductoDao.insertarProducto` con el recorrido
 | Construir SQLite/Room | `MainActivity.kt`, `Room.databaseBuilder` y `.addMigrations(...)` |
 | Adaptador de caché | `data/local/ApiCache.kt`, `RoomCache` |
 | Escribir una entrada local | `ApiCacheDao.put`, anotado `@Insert(onConflict = REPLACE)` |
-| Leer catálogo remoto y cachearlo | `data/remote/Ep3Repository.kt`, `refreshProducts()` |
-| Guardar ingredientes frecuentes | `Ep3Repository.saveSelection(userId, ids)` |
+| Leer catálogo remoto y cachearlo | `data/remote/AppRepository.kt`, `refreshProducts()` |
+| Guardar ingredientes frecuentes | `AppRepository.saveSelection(userId, ids)` |
 | Separar usuarios | Clave de caché `selection:$userId` |
 
 **Respuesta corta:** «MySQL decide el catálogo, identidad y pedidos. Room guarda una caché y los ingredientes frecuentes en el dispositivo. No volvemos a descontar stock en Room cuando el backend ya confirmó una compra».
@@ -203,15 +203,15 @@ No confundas la antigua función `ProductoDao.insertarProducto` con el recorrido
 | Si te pide… | Empieza aquí | Continúa aquí |
 |---|---|---|
 | Encontrar la URL del backend | `app/build.gradle.kts`, `API_BASE_URL` | `ApiClient.create` / `baseUrl(url)` |
-| Explicar login y JWT | `AuthRepository.login` en `Ep3Api.kt` | `AuthController.login`, `UsuarioService`, `JwtService` |
+| Explicar login y JWT | `AuthRepository.login` en `ApiService.kt` | `AuthController.login`, `UsuarioService`, `JwtService` |
 | Mostrar envío del token | `ApiClient.create`, `Authorization` | `SecurityConfig` en Java |
 | Mostrar almacenamiento seguro de sesión | `data/remote/KeystoreSession.kt`, clase `KeystoreSession` | `SessionCipher` y validación `/api/perfil` al restaurar |
-| Mostrar ingredientes frecuentes | `Ep3ViewModel.select` | `Ep3Repository.saveSelection` → RoomCache → ApiCacheDao |
-| Mostrar búsqueda de recetas | `Ep3ViewModel.search` | `Ep3Repository.recommend` → POST `/api/recomendaciones` → `RecomendacionService` |
+| Mostrar ingredientes frecuentes | `AppViewModel.select` | `AppRepository.saveSelection` → RoomCache → ApiCacheDao |
+| Mostrar búsqueda de recetas | `AppViewModel.search` | `AppRepository.recommend` → POST `/api/recomendaciones` → `RecomendacionService` |
 | Explicar ingredientes faltantes | `RecommendationDto.faltantesDetalle` / `missingProductIds()` | `RecipeDetailScreen` y asociación `productoId` |
-| Mostrar creación de pedido | `Ep3ViewModel.pay` | `Ep3Repository.order` → `Ep3Api.order` → `PedidoService.crearPedido` |
+| Mostrar creación de pedido | `AppViewModel.pay` | `AppRepository.order` → `ApiService.order` → `PedidoService.crearPedido` |
 | Mostrar descuento de stock | Java `PedidoService.crearPedido` | `ProductoRepository.buscarPorIdConBloqueo`, `setStock` y transacción |
-| Mostrar métricas | `Ep3ViewModel.loadMetrics` | GET `/api/admin/metricas` → `MetricaService.obtener` |
+| Mostrar métricas | `AppViewModel.loadMetrics` | GET `/api/admin/metricas` → `MetricaService.obtener` |
 | Cambiar texto de un botón | Composable de la pantalla correspondiente | Su `Text`, no el servicio Java |
 | Cambiar una regla de negocio | Servicio backend responsable | Su prueba y el contrato que Android utiliza |
 
@@ -224,7 +224,7 @@ Haz esto con el proyecto abierto:
 1. Encuentra `AdminProductsScreen` y señala el `@Composable`.
 2. Encuentra el `onClick` que agrega un producto.
 3. Salta a `ProductosViewModel.agregarProducto` y explica el DTO que envía.
-4. Abre `Ep3Api.createProduct` y di qué método/ruta HTTP usa.
+4. Abre `ApiService.createProduct` y di qué método/ruta HTTP usa.
 5. Abre `ProductoController.registrar` y encuentra la restricción ADMIN.
 6. Abre `ProductoService.registrarProducto` y señala `productoRepository.save`.
 7. Abre `ProductoRepository` y explica por qué no necesitas escribir manualmente save.
